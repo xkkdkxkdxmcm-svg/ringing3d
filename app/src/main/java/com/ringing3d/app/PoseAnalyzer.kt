@@ -166,7 +166,12 @@ object PoseAnalyzer {
                 var ts = (i * 1000.0 / fps).toLong()
                 if (ts <= lastTs) ts = lastTs + 1
                 lastTs = ts
-                val mpImage = BitmapImageBuilder(work).build()
+
+                // DÜZELTME: MediaPipe, close() çağrılınca verdiğimiz bitmap'i siliyor.
+                // Bu yüzden ona kareden bir KOPYA veriyoruz, asıl kare (work) sağlam kalıyor.
+                val mpBmp = work.copy(Bitmap.Config.ARGB_8888, false)
+                    ?: throw Exception("Video karesi kopyalanamadı.")
+                val mpImage = BitmapImageBuilder(mpBmp).build()
                 val res = landmarker.detectForVideo(mpImage, ts)
                 mpImage.close()
 
