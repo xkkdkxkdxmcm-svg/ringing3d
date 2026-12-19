@@ -48,7 +48,6 @@ class Retargeter(private val sk: Skeleton) {
     private val spine = ArrayList<Int>()
 
     private val bindPos: Array<Vec3>
-    private val bindRot: Array<Quat>
     private val bindDir = arrayOfNulls<Vec3>(n)
     private val qB: Quat
     private val qBinv: Quat
@@ -99,7 +98,6 @@ class Retargeter(private val sk: Skeleton) {
         }
 
         bindPos = Array(n) { Mat4.position(sk.bindWorld[it]) }
-        bindRot = Array(n) { Mat4.rotationOf(sk.bindWorld[it]) }
 
         val lat = bindPos[side[0][UL]] - bindPos[side[1][UL]]
         val top = if (neck >= 0) neck else head
@@ -277,17 +275,29 @@ class Retargeter(private val sk: Skeleton) {
             swing(side[s][FT], dir(27 + s, 31 + s))
         }
 
-        val worldRot = Array(n) { Quat.IDENTITY }
+        // Katı (rigid) iskelet: sadece dönme + konum. Ölçek/çarpıklık hiç kullanılmaz,
+        // bu yüzden kemikler uzayamaz.
+        // rel[i]  = kemiğin bind duruşuna göre dünya dönmesi
+        // pos[i]  = kemiğin yeni dünya konumu
+        // skin[i] = T(pos) * R(rel) * T(-bindPos)
+        val rel = Array(n) { Quat.IDENTITY }
+        val pos = Array(n) { Vec3.ZERO }
         for (i in 0 until n) {
             val par = sk.parent[i]
-            val parentRot = if (par < 0) Quat.IDENTITY else worldRot[par]
             val d = delta[i]
-            val localR = if (d != null) (parentRot.conjugate() * (d * bindRot[i])).normalized() else sk.bindR[i]
-            worldRot[i] = (parentRot * localR).normalized()
-            val local = Mat4.fromTRS(sk.bindT[i], localR, sk.bindS[i])
-            if (par < 0) System.arraycopy(local, 0, out.world, i * 16, 16)
-            else Mat4.mul(out.world, i * 16, out.world, par * 16, local, 0)
-            Mat4.mul(out.skin, i * 16, out.world, i * 16, sk.invBind[i], 0)
+            rel[i] = d ?: (if (par < 0) Quat.IDENTITY else rel[par])
+            pos[i] = if (par < 0) bindPos[i] else pos[par] + rel[par].rotate(bindPos[i] - bindPos[par])
+
+            val wm = rel[i].toMatrix()
+            wm[12] = pos[i].x; wm[13] = pos[i].y; wm[14] = pos[i].z
+            System.arraycopy(wm, 0, out.world, i * 16, 16)
+
+            val sm = rel[i].toMatrix()
+            val rb = rel[i].rotate(bindPos[i])
+            sm[12] = pos[i].x - rb.x
+            sm[13] = pos[i].y - rb.y
+            sm[14] = pos[i].z - rb.z
+            System.arraycopy(sm, 0, out.skin, i * 16, 16)
         }
 
         val u = if (torso > 1e-3f) bindTorso / torso else 1f
